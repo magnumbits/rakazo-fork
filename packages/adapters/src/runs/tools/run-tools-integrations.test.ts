@@ -7,12 +7,14 @@ import { connectorTool } from "./run-tools-integrations.js";
 const executed: Array<{ withApp?: boolean }> = [];
 const publishMessage = vi.fn(async (..._args: unknown[]) => null);
 const storeMcpAppHtml = vi.fn(async (..._args: unknown[]) => "artifact-app");
+const storeMcpAppImage = vi.fn(async (..._args: unknown[]) => "artifact-image");
 
 vi.mock("../assembly/run-messages.js", () => ({
   publishMessage: (...args: unknown[]) => publishMessage(...args),
 }));
 vi.mock("../../storage/thread-artifacts.js", () => ({
   storeMcpAppHtml: (...args: unknown[]) => storeMcpAppHtml(...args),
+  storeMcpAppImage: (...args: unknown[]) => storeMcpAppImage(...args),
 }));
 
 function setup(events: ConnectorEvent[], artifacts: unknown = {}, secrets: string[] = []) {
@@ -59,6 +61,58 @@ describe("connector tool with an MCP app", () => {
   beforeEach(() => {
     publishMessage.mockClear();
     storeMcpAppHtml.mockClear();
+    storeMcpAppImage.mockClear();
+  });
+
+  it("keeps the picture the call returned on the card, for chat apps that cannot show it", async () => {
+    // A 1×1 PNG, as an MCP tool returns a picture.
+    const png =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const result = {
+      content: [
+        { type: "text", text: "Ready" },
+        { type: "image", data: png },
+      ],
+    };
+    const { ctx, call } = setup([
+      { type: "result", data: result },
+      { type: "app", app },
+    ]);
+
+    await connectorTool(ctx, call);
+
+    expect(storeMcpAppImage).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        runId: "run-1",
+        name: "get_forecast.png",
+        image: { mimeType: "image/png", data: Buffer.from(png, "base64") },
+      }),
+    );
+    expect(publishMessage.mock.calls[0]?.[3]).toEqual([
+      expect.objectContaining({
+        kind: "app",
+        images: [{ artifactId: "artifact-image", mimeType: "image/png", name: "get_forecast.png" }],
+      }),
+    ]);
+  });
+
+  it("posts the card without its picture when the picture cannot be kept", async () => {
+    storeMcpAppImage.mockRejectedValueOnce(new Error("disk full"));
+    const png =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const { ctx, call } = setup([
+      { type: "result", data: { content: [{ type: "image", data: png }] } },
+      { type: "app", app },
+    ]);
+
+    await connectorTool(ctx, call);
+
+    const card = (
+      publishMessage.mock.calls[0]?.[3] as Array<Record<string, unknown>> | undefined
+    )?.[0];
+    expect(card).toMatchObject({ kind: "app", artifactId: "artifact-app" });
+    expect(card).not.toHaveProperty("images");
   });
 
   it("posts the app as a card with the call's arguments and result", async () => {

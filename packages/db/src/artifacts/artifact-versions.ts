@@ -1,4 +1,8 @@
-import { MCP_APP_MIME_TYPE, STEP_SCREENSHOT_MIME_TYPES } from "@rakazo/contracts";
+import {
+  APP_IMAGE_MIME_TYPES,
+  MCP_APP_MIME_TYPE,
+  STEP_SCREENSHOT_MIME_TYPES,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
@@ -6,9 +10,14 @@ import { storedText } from "../database/text-sanitization.js";
 
 /**
  * Files people and bots see. An MCP app's HTML is kept as an artifact only for its chat card, and
- * a reply's kept screenshot only for the bot's later turns.
+ * a reply's kept screenshot only for the bot's later turns, and an app card's picture only for
+ * chat apps that cannot show the card.
  */
-export const HIDDEN_ARTIFACT_MIME_TYPES = [MCP_APP_MIME_TYPE, ...STEP_SCREENSHOT_MIME_TYPES];
+export const HIDDEN_ARTIFACT_MIME_TYPES = [
+  MCP_APP_MIME_TYPE,
+  ...STEP_SCREENSHOT_MIME_TYPES,
+  ...APP_IMAGE_MIME_TYPES,
+];
 export const LISTED_ARTIFACT = {
   mimeType: { notIn: HIDDEN_ARTIFACT_MIME_TYPES },
 } satisfies Prisma.ArtifactWhereInput;

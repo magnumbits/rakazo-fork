@@ -11,6 +11,7 @@ import {
   ARTIFACT_DESCRIPTION_MAX_LENGTH,
   ARTIFACT_NAME_MAX_LENGTH,
   ATTACHMENT_MAX_BYTES,
+  appImageMimeType,
   attachmentMaxCount,
   attachmentSizeLabel,
   HISTORY_ATTACHMENTS_PER_RESPONSE,
@@ -492,6 +493,24 @@ export function storeMcpAppHtml(
     name: `${input.server} app.html`,
     mimeType: MCP_APP_MIME_TYPE,
     bytes: new TextEncoder().encode(input.html),
+  });
+}
+
+/**
+ * Keeps a picture an MCP app's tool call returned, so a chat app that cannot show the app's card
+ * can post the picture. Hidden, and deleted with the run's messages like a kept screenshot.
+ */
+export function storeMcpAppImage(
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  input: HiddenArtifactOwner & {
+    name: string;
+    image: { mimeType: AttachmentImageMimeType; data: Uint8Array };
+  },
+): Promise<string> {
+  return storeHiddenArtifact(deps, input, {
+    name: input.name,
+    mimeType: appImageMimeType(input.image.mimeType),
+    bytes: input.image.data,
   });
 }
 

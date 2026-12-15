@@ -2,6 +2,7 @@ import type { ProductAnalytics, RealtimeFanout } from "@rakazo/adapter-kit";
 import type { ChatAlert, MessageBlock, ProductEvent, SpaceChangeKind } from "@rakazo/contracts";
 import {
   AnalyticsTrigger,
+  APP_IMAGE_MIME_TYPES,
   hasThinkingActivityMarker,
   STEP_SCREENSHOT_MIME_TYPES,
   ThreadActivityPayloadSchema,
@@ -383,7 +384,7 @@ export async function clearThread(
     });
     const helperThreadIds = helperThreads.map((thread) => thread.id);
     const cleared = { OR: [{ threadId: input.threadId }, { threadId: { in: helperThreadIds } }] };
-    // A reply's kept screenshots belong to its messages, so they go with them.
+    // A reply's kept screenshots and app pictures belong to its messages, so they go with them.
     const clearedRuns = await tx.message.findMany({
       where: { ...cleared, runId: { not: null } },
       select: { runId: true },
@@ -392,7 +393,7 @@ export async function clearThread(
     const screenshots = await tx.artifact.findMany({
       where: {
         spaceId: input.spaceId,
-        mimeType: { in: STEP_SCREENSHOT_MIME_TYPES },
+        mimeType: { in: [...STEP_SCREENSHOT_MIME_TYPES, ...APP_IMAGE_MIME_TYPES] },
         runId: { in: clearedRuns.flatMap((message) => (message.runId ? [message.runId] : [])) },
       },
       select: { id: true, storageKey: true },

@@ -1,5 +1,6 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import {
+  APP_IMAGE_MIME_TYPES,
   BOT_SECRET_VALUE_MAX_LENGTH,
   connectionToolRuleValue,
   encodeLoginSecret,
@@ -594,12 +595,13 @@ describe("thread lock transaction budget", () => {
     });
 
     expect($transaction).toHaveBeenCalledWith(expect.any(Function), budget);
-    // The cleared replies' kept screenshots go with them; the caller removes their files.
+    // The cleared replies' kept screenshots and app pictures go with them; the caller removes
+    // their files.
     expect(tx.artifact.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           spaceId: "workspace-1",
-          mimeType: { in: STEP_SCREENSHOT_MIME_TYPES },
+          mimeType: { in: [...STEP_SCREENSHOT_MIME_TYPES, ...APP_IMAGE_MIME_TYPES] },
           runId: { in: ["run-1"] },
         }),
       }),

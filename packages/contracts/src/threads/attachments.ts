@@ -33,11 +33,21 @@ export function stepScreenshotMimeType(imageType: AttachmentImageMimeType): stri
 export function isStepScreenshotMimeType(mimeType: string): boolean {
   return mimeType.endsWith(STEP_SCREENSHOT_PROFILE);
 }
-/** The image type a kept screenshot, or an image attachment, shows as; else undefined. */
+const APP_IMAGE_PROFILE = ";profile=mcp-app-image";
+/**
+ * A picture an MCP app's tool call returned, kept so a chat app that cannot show the card gets the
+ * picture instead. Hidden like a step screenshot.
+ */
+export const APP_IMAGE_MIME_TYPES = ATTACHMENT_IMAGE_MIME_TYPES.map(
+  (type) => `${type}${APP_IMAGE_PROFILE}`,
+);
+export function appImageMimeType(imageType: AttachmentImageMimeType): string {
+  return `${imageType}${APP_IMAGE_PROFILE}`;
+}
+/** The image type a kept screenshot or app picture, or an image attachment, shows as; else undefined. */
 export function storedImageMimeType(mimeType: string): AttachmentImageMimeType | undefined {
-  const type = mimeType.endsWith(STEP_SCREENSHOT_PROFILE)
-    ? mimeType.slice(0, -STEP_SCREENSHOT_PROFILE.length)
-    : mimeType;
+  const profile = [STEP_SCREENSHOT_PROFILE, APP_IMAGE_PROFILE].find((p) => mimeType.endsWith(p));
+  const type = profile ? mimeType.slice(0, -profile.length) : mimeType;
   return (ATTACHMENT_IMAGE_MIME_TYPES as readonly string[]).includes(type)
     ? (type as AttachmentImageMimeType)
     : undefined;

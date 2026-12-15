@@ -31,6 +31,7 @@ import {
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { isExactNoResponse } from "../runs/assembly/silent-reply.js";
 import { loadRunOrigin } from "../runs/lifecycle/run-origin.js";
@@ -611,6 +612,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;
+    logTeamChatReply(provider, body, files, reply);
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       const claimed = await tx.externalMessage.updateMany({
         where: { id: message.id, status: "running" },
@@ -721,6 +723,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         ? `${run.bot.name} could not complete the delegated request. Open Rakazo for details.`
         : this.teamChatReplyText(reply, run, origin.externalConversation.provider, true);
     const files = await this.teamChatFiles(reply, origin.externalConversation.provider);
+    logTeamChatReply(origin.externalConversation.provider, body, files, reply);
     if (!body && files.length === 0) return undefined;
     const lane = {
       identityId: null,
@@ -847,13 +850,25 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Artifacts of the message's image and file blocks, in block order. */
+/**
+ * Artifacts of the message's image and file blocks, in block order, with the pictures its app cards
+ * showed: a chat app cannot show the card itself.
+ */
 function extractArtifactIds(blocks: unknown): string[] {
   if (!Array.isArray(blocks)) return [];
-  return blocks.flatMap((block: { kind?: unknown; artifactId?: unknown } | null) =>
-    (block?.kind === "image" || block?.kind === "file") && typeof block.artifactId === "string"
-      ? [block.artifactId]
-      : [],
+  return blocks.flatMap(
+    (block: { kind?: unknown; artifactId?: unknown; images?: unknown } | null) => {
+      if (
+        (block?.kind === "image" || block?.kind === "file") &&
+        typeof block.artifactId === "string"
+      )
+        return [block.artifactId];
+      if (block?.kind === "app" && Array.isArray(block.images))
+        return block.images.flatMap((image: { artifactId?: unknown } | null) =>
+          typeof image?.artifactId === "string" ? [image.artifactId] : [],
+        );
+      return [];
+    },
   );
 }
 
@@ -927,6 +942,25 @@ function extractText(
     )
     .join("\n")
     .trim();
+}
+
+/**
+ * What a team-chat reply carries to its thread, for the log: its text's length, its files, and the
+ * app cards it has no picture of, which reach the thread as nothing.
+ */
+function logTeamChatReply(
+  provider: string,
+  body: string,
+  files: TeamChatReply["files"],
+  reply: TeamChatReply | undefined,
+): void {
+  getLogger().info("messaging.team_chat_reply", {
+    "messaging.provider": provider,
+    "messaging.body_chars": body.length,
+    "messaging.files": files.length,
+    "messaging.files_withheld": (reply?.files.length ?? 0) - files.length,
+    "messaging.cards_without_pictures": reply?.cardsWithoutPictures ?? 0,
+  });
 }
 
 /** A team-chat reply's files, each its own row after its text, keyed by the artifact it sends. */

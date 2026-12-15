@@ -370,6 +370,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
         throw permanentSendError("Platform does not support broadcasting thread replies");
     }
     const text = outbound?.markdown ? { markdown: request.body } : request.body;
+    const shape = sendShape(mounted.platform, request);
     try {
       const threadId = toAdapterThreadId(mounted, request.threadId);
       const postOnce = mounted.platform.postOnce;
@@ -385,9 +386,17 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       const handle = "id" in sent && typeof sent.id === "string" ? sent.id : "";
       const transport =
         "transport" in sent && typeof sent.transport === "string" ? sent.transport : undefined;
+      // Every post, at debug (LOG_LEVEL=debug); a failed one always logs its shape below.
+      getLogger().debug("messaging.sent", shape);
       return { handle, ...(transport ? { transport } : {}) };
     } catch (error) {
-      throw sendError(mounted.platform, error);
+      const failure = sendError(mounted.platform, error);
+      getLogger().warn("messaging.send_failed", {
+        ...shape,
+        "messaging.error": platformErrorCode(error),
+        "messaging.permanent": failure.permanent,
+      });
+      throw failure;
     }
   }
 
@@ -920,6 +929,40 @@ export class MessagingSendError extends Error {
 
 function permanentSendError(message: string): MessagingSendError {
   return new MessagingSendError(new Error(message), { permanent: true, retryAfterMs: null });
+}
+
+/**
+ * What one post carried, for the log: never its text, a thread id or a file's name, so the shape
+ * of what reached a platform can be read back without what it said.
+ */
+function sendShape(platform: MessagingPlatform, request: MessagingSendRequest) {
+  const { attachment } = request;
+  const photo = platform.outbound?.photo;
+  return {
+    "messaging.provider": platform.provider,
+    "messaging.body_chars": request.body.length,
+    "messaging.markdown": platform.outbound?.markdown === true,
+    ...(attachment
+      ? {
+          "messaging.attachment_type": attachment.mimeType,
+          "messaging.attachment_bytes": attachment.data.byteLength,
+          // Mirrors attachmentMessage: inline as a photo, or uploaded as a file.
+          "messaging.attachment_as":
+            photo &&
+            attachment.data.byteLength <= photo.maxBytes &&
+            photo.types.has(attachment.mimeType)
+              ? "photo"
+              : "file",
+        }
+      : {}),
+  };
+}
+
+/** The platform's own error code, such as Slack's `missing_scope`, when the error carries one. */
+function platformErrorCode(error: unknown): string | undefined {
+  const record = error as { code?: unknown; data?: { error?: unknown } } | null;
+  if (typeof record?.data?.error === "string") return record.data.error;
+  return typeof record?.code === "string" ? record.code : undefined;
 }
 
 function sendError(platform: MessagingPlatform, error: unknown): MessagingSendError {

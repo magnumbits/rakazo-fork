@@ -446,6 +446,14 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     toolResult: z.record(z.string(), z.any()),
     csp: McpAppCspSchema.optional(),
     prefersBorder: z.boolean().optional(),
+    /**
+     * The still pictures the call returned, as hidden artifacts: a chat app that cannot show the
+     * card sends these instead, so what the card showed still arrives.
+     */
+    images: z
+      .array(z.object({ artifactId: Id, mimeType: z.string(), name: z.string() }))
+      .max(4)
+      .optional(),
   }),
   z.object({
     /**

@@ -1,7 +1,8 @@
 import type { ConnectorApp } from "@rakazo/adapter-kit";
+import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
 import { normalizedHttpUrl } from "@rakazo/core/egress";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { executeCloudAgentTool } from "../../cloud-agents/cloud-agent-service.js";
 import { connectApp } from "../../integrations/connect-app.js";
 import { withAllowedConnections } from "../../integrations/connection-context.js";
@@ -10,10 +11,11 @@ import {
   sanitizeConnectorError,
 } from "../../integrations/connector-safety.js";
 import { mcpAppViewArguments, mcpAppViewResult } from "../../mcp/mcp-app.js";
+import { liftMcpResultImages } from "../../mcp/mcp-result-images.js";
 import { addMcpServerFromTool, removeMcpServerFromTool } from "../../mcp/mcp-server-tool.js";
 import { serviceCallFromTool } from "../../payments/paid-service-tools.js";
 import { collectLogIds } from "../../providers/integration/composio/composio-connector.js";
-import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
+import { storeMcpAppHtml, storeMcpAppImage } from "../../storage/thread-artifacts.js";
 import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { conversationGroupId } from "../assembly/run-context.js";
@@ -131,12 +133,16 @@ async function showConnectorApp(
         operationId: `${call.effectKey}:app`,
       },
     );
+    const tool = (call.connectorCall.route?.toolName ?? call.name).slice(0, 200);
+    const images =
+      (await bestEffort("keep an app card's pictures", keepAppImages(ctx, call, tool, result))) ??
+      [];
     await publishMessage(deps, run, "bot", [
       {
         kind: "app",
         artifactId,
         server: app.server.slice(0, 200),
-        tool: (call.connectorCall.route?.toolName ?? call.name).slice(0, 200),
+        tool,
         // Secrets revealed earlier in the run stay out of the card, as they do from replies.
         toolArguments: mcpAppViewArguments(
           redactConnectorPayload(call.args, ctx.secrets) as Record<string, unknown>,
@@ -144,6 +150,7 @@ async function showConnectorApp(
         toolResult: mcpAppViewResult(redactConnectorPayload(result, ctx.secrets)),
         ...(app.csp.connectDomains || app.csp.resourceDomains ? { csp: app.csp } : {}),
         ...(app.prefersBorder !== undefined ? { prefersBorder: app.prefersBorder } : {}),
+        ...(images.length ? { images } : {}),
       },
     ]);
   } catch (error) {
@@ -153,6 +160,47 @@ async function showConnectorApp(
     });
   }
 }
+
+/**
+ * The still pictures in a card's call result, kept so a chat app that cannot show the card can
+ * post them as files: the still PNG and JPEG parts the bot was shown.
+ */
+async function keepAppImages(
+  ctx: RunContext,
+  call: ToolCall,
+  tool: string,
+  result: unknown,
+): Promise<Array<{ artifactId: string; mimeType: string; name: string }>> {
+  const { deps, run, bot } = ctx;
+  if (!deps.artifacts) return [];
+  const images = liftMcpResultImages(result).images.slice(0, APP_CARD_IMAGES_MAX);
+  const kept = [];
+  for (const [index, image] of images.entries()) {
+    const data = Buffer.from(image.data, "base64");
+    if (data.byteLength > ATTACHMENT_MAX_BYTES) continue;
+    const mimeType = image.mimeType as "image/png" | "image/jpeg";
+    const extension = mimeType === "image/png" ? "png" : "jpg";
+    const name = `${tool}${images.length > 1 ? ` ${index + 1}` : ""}.${extension}`;
+    const artifactId = await storeMcpAppImage(
+      { prisma: deps.prisma, artifacts: deps.artifacts },
+      {
+        spaceId: run.spaceId,
+        userId: run.userId,
+        botId: bot.id,
+        groupId: conversationGroupId(ctx) ?? undefined,
+        runId: run.id,
+        name,
+        image: { mimeType, data },
+        operationId: `${call.effectKey}:app-image:${index}`,
+      },
+    );
+    kept.push({ artifactId, mimeType, name });
+  }
+  return kept;
+}
+
+/** As many pictures as an app card keeps for chat apps; the block's schema holds the same. */
+const APP_CARD_IMAGES_MAX = 4;
 
 // A runtime can emit a tool name it was not offered; this run may not be one that can spend credits.
 function paidServicesOffered(ctx: RunContext): boolean {

@@ -2382,6 +2382,41 @@ describe("deliverRun for team chat", () => {
     expect(requests(t)[1]!.threadId).toBe(teamThread);
   });
 
+  it("sends the picture an app card showed, as the image it is, after the reply", async () => {
+    const t = setup();
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-1",
+      userId: "user-1",
+      name: "view_media.jpg",
+      mimeType: "image/jpeg;profile=mcp-app-image",
+      storageKey: "key-1",
+    });
+    const card = {
+      kind: "app",
+      artifactId: "art-html",
+      server: "media",
+      tool: "view_media",
+      toolArguments: {},
+      toolResult: { content: [] },
+      images: [{ artifactId: "art-1", mimeType: "image/jpeg", name: "view_media.jpg" }],
+    };
+    teamChatRun(t.world, {
+      replies: [{ id: "m-1", blocks: [card] }, text("m-2", "Here is the render.")],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.world.outbound.map((row) => [row.idempotencyKey, row.sourceMessageId])).toEqual([
+      ["external-message:em-1", "m-2"],
+      ["external-message:em-1:file:art-1", "m-1"],
+    ]);
+    expect(requests(t)[1]!.attachment).toEqual({
+      name: "view_media.jpg",
+      mimeType: "image/jpeg",
+      data: bytes("key-1"),
+    });
+  });
+
   it.each(["direct", "ambient"])(
     "sends a %s reply that is only a file as the file alone",
     async (kind) => {

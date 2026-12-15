@@ -8,6 +8,7 @@ import type {
   MessagingSurface,
 } from "@rakazo/adapter-kit";
 import { messagingSendJob, messagingSendJobKey, RetryJobLaterError } from "@rakazo/adapter-kit";
+import { storedImageMimeType } from "@rakazo/contracts";
 import type { DatabaseOutage, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   accountDeactivated,
@@ -671,7 +672,9 @@ export class MessagingOutboundQueue {
         spaceId,
         userId: artifact.userId,
       });
-      return { name: artifact.name, mimeType: artifact.mimeType, data };
+      // A kept app picture is stored under a hidden type; the platform gets the image's own.
+      const mimeType = storedImageMimeType(artifact.mimeType) ?? artifact.mimeType;
+      return { name: artifact.name, mimeType, data };
     };
     const work = (async (): Promise<SendOutcome> => {
       if (row.kind !== "dm") return this.sendToThread(row, context, attach);
